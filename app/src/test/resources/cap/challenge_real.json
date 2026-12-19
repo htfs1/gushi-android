@@ -1,0 +1,149 @@
+{
+ "_note": "2026-11-09 在电脑上匿名请求 https://www.gushi.in/cap/2773a7971a/challenge 拿到的真实题目；solutions 是当时提交给 redeem、网站回 success:true 的答案（redeem 返回的 token 已去掉）",
+ "challenge_response": {
+  "challenge": {
+   "c": 80,
+   "s": 32,
+   "d": 4
+  },
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJuIjoiMmFiMWQ5MzVhMTE2NGM5OGYwMDkyMDExMDY1NDcyZTlkYjVkOWZkNzY0NWVlN2RiMjMiLCJjIjo4MCwicyI6MzIsImQiOjQsImV4cCI6MTc5NDIxMzA5ODQ4OSwiaWF0IjoxNzk0MjEyMTk4NDg5LCJzayI6IjI3NzNhNzk3MWEiLCJlaSI6Il9qZE54SE5jVG1WNi1kNnlUT0k1MU1LcDhYby1yVEdGZkRTNmNaUUFsVUJKSEx6dUhTcm16ZGpIM1ZFVzFhajVMdW1CVDg4RUhLZ2RxMUN5N3lRaXdlalpwSkZqMzVkMnhTcS1LVEcyYnBpWXB2U0J0YU5Rd1lVSElKREgzRGl6dkpXQ3ItNldkN1M1dFJsbUx1enlNY3NBcWFicjlLcmJ5bzJBTkxnVkJUb3VYc1BEeXVUc2RYdklCbVpoX1dtNXpUVkJITEdwczNhYXU4cjA1R2t2SmJjdDluSDlsNl9WdEVpYXBZSFBOc1VyamRWelluQjJvWm4wTy1kZ3U5OXh4LTkzcmlJOHAwRTZpYldFbFBxLVZaazVvVDhNRm9HX3dvQkhPSUNCWUVjRWtZS2JYUWtnRERSNTM5YU4ifQ.RvFBPHQHe1JUaxZJy8GrGtFGxzGCKgvhoyZh4QRbNKo",
+  "expires": 1794213098489,
+  "instrumentation": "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"
+ },
+ "solutions": [
+  179296,
+  80901,
+  11611,
+  87944,
+  117932,
+  5898,
+  1459,
+  58295,
+  89818,
+  249183,
+  137817,
+  56577,
+  9251,
+  23019,
+  28805,
+  273479,
+  104801,
+  29942,
+  1758,
+  98454,
+  54898,
+  69761,
+  277191,
+  58101,
+  198624,
+  5197,
+  12768,
+  66949,
+  305965,
+  29904,
+  100922,
+  14591,
+  23120,
+  33899,
+  13080,
+  25314,
+  113609,
+  25042,
+  18820,
+  36649,
+  188989,
+  16081,
+  10156,
+  88468,
+  91708,
+  180128,
+  60947,
+  119085,
+  28854,
+  146882,
+  23227,
+  2849,
+  44773,
+  24233,
+  78139,
+  74019,
+  20529,
+  6743,
+  120352,
+  10221,
+  54846,
+  79325,
+  41775,
+  37719,
+  39405,
+  48336,
+  49993,
+  127415,
+  23236,
+  44538,
+  106445,
+  27115,
+  28162,
+  39125,
+  198943,
+  82750,
+  122489,
+  101915,
+  18649,
+  22435
+ ],
+ "puzzles_first2": [
+  [
+   "122f74856b4af19a9a4ccfe675b1c9fe",
+   "824a"
+  ],
+  [
+   "c1a39938e21ccf3a048dea2780e38ea3",
+   "d12d"
+  ]
+ ],
+ "redeem_success": {
+  "success": true,
+  "token": "<removed>",
+  "expires": 1794220731880
+ },
+ "redeem_failures": [
+  {
+   "instr_error": true,
+   "error": "Blocked by instrumentation",
+   "reason": "missing_instrumentation_response"
+  },
+  {
+   "instr_error": true,
+   "error": "Blocked by instrumentation",
+   "reason": "failed_challenge"
+  },
+  {
+   "instr_error": true,
+   "error": "Blocked by instrumentation",
+   "reason": "automated_browser_detected"
+  }
+ ],
+ "instr_message": {
+  "type": "cap:instr",
+  "nonce": "c2d3e44862b5bbd7070a85383ae00aed",
+  "result": {
+   "i": "c2d3e44862b5bbd7070a85383ae00aed",
+   "state": {
+    "azh3y3o9cyk7": 707371,
+    "le6gzlt7q0fa": 654106,
+    "gn0qea8tekgi": 252799,
+    "nbc2cuux2364": 750390
+   },
+   "ts": 1794212689704
+  }
+ },
+ "login_with_nonexistent_user": {
+  "ok": 0,
+  "message": "用户名或密码错误"
+ },
+ "login_token_reused": {
+  "ok": 0,
+  "message": "人机验证失败，错误代码：http-404"
+ }
+}

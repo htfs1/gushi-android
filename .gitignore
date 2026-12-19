@@ -1,0 +1,18 @@
+build/
+app/build/
+.gradle/
+.idea/
+*.iml
+local.properties
+
+# 签名证书和密码，不要提交
+keystore/
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# 本地测试输出和调试脚本
+test-results/
+/test/
+*.apk

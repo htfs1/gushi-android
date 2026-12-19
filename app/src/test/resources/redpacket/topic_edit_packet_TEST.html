@@ -1,0 +1,21 @@
+<!doctype html><html><body>
+<!-- 测试用：照 plugins.js point_gift 发帖面板的选择器和 2026-12-04 网页上的文字拼的，不是网站原样 HTML -->
+<form action="/topic_edit" method="post">
+<input type="hidden" name="_csrf" value="CSRFTEST">
+<select name="forum_id"><option value="1">最好的地方</option><option value="5">经验分享</option></select>
+<input type="text" name="title" placeholder="标题">
+<textarea name="content"></textarea>
+<div class="point-gift-compose" data-point-gift-compose data-balance="1785" data-rate="0">
+  <label><input type="checkbox" name="point_gift_packet_enable" value="1" data-point-gift-packet-toggle> 发红包（可选）</label>
+  <div data-point-gift-packet-fields hidden>
+    <label>红包类型 <select name="point_gift_packet_type"><option value="fixed">固定红包（每人金额相同）</option><option value="lucky">随机红包（金额随机分配）</option></select></label>
+    <label>红包个数 <input type="number" name="point_gift_packet_count" min="1" max="200" value="5"></label>
+    <label>总金额（积分） <input type="number" name="point_gift_packet_amount" min="1"></label>
+    <label>领取口令（可选） <input type="text" name="point_gift_packet_passcode" maxlength="20"></label>
+    <label><input type="checkbox" name="point_gift_packet_reply_only" value="1" checked> 必须回帖才能领取（默认）</label>
+    <div data-point-gift-compose-preview></div>
+    <p class="point-gift-compose-note">不勾选即可正常发帖，发红包完全自愿。</p>
+  </div>
+</div>
+<button type="submit">发表</button>
+</form></body></html>
