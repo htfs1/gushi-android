@@ -104,7 +104,7 @@ fun Root() {
     val baseDepth = if (imageTop != null) Nav.stack.indexOfLast { it !is Screen.Image } + 1 else Nav.stack.size
     val base = if (imageTop != null) Nav.stack.getOrNull(baseDepth - 1) else top
     AnimatedContent(targetState = base to baseDepth, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "nav") { (screen, depth) ->
-        holder.SaveableStateProvider("$depth:$screen") {
+        holder.SaveableStateProvider("$depth:$screen") { androidx.compose.runtime.CompositionLocalProvider(com.gushiin.app.ui.LocalNavDepth provides depth) {
             when (screen) {
                 null -> HomeShell()
                 is Screen.Topic -> TopicScreen(screen)
@@ -132,8 +132,10 @@ fun Root() {
                 is Screen.MarketFocusDetail -> com.gushiin.app.ui.MarketFocusDetailScreen(screen)
                 is Screen.Personal -> com.gushiin.app.ui.PersonalScreen(screen)
             }
-        }
+        } }
     }
+    // 2.2.5：返回掉、切底栏清空了的帖子页，丢掉记下的样子
+    LaunchedEffect(Nav.stack.size, top) { com.gushiin.app.ui.TopicKeep.store.prune(Nav.stack.toList()) }
     if (imageTop != null) androidx.compose.runtime.key(imageTop.url, Nav.stack.size) {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { ImageScreen(imageTop) }
     }

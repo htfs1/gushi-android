@@ -179,6 +179,7 @@ fun NewTopicScreen(s: Screen.NewTopic) {
                         com.gushiin.app.data.Diag.log("编辑结果 ok=${r.ok} ${r.message ?: ""}")
                         if (r.ok) {
                             say(r.message ?: "已保存")
+                            s.topicId?.let { TopicKeep.invalidate(it) }  // 2.2.5：编辑过的帖子返回时要重新加载，不用记下的旧楼层
                             runCatching { Nav.pop() }  // 帖子页回到前台时重新加载，能看到改过的内容
                                 .onFailure { com.gushiin.app.data.Diag.log("编辑成功后返回出错：${it.message}") }
                         } else say(r.message ?: "保存失败")

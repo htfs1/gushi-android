@@ -79,17 +79,20 @@ fun TopicScreen(s: Screen.Topic) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val say = toast()
-    var first by remember(s.id) { mutableStateOf<TopicPage?>(null) }
-    val posts = remember(s.id) { mutableStateListOf<Post>() }
-    var page by remember(s.id) { mutableIntStateOf(0) }
-    var hasNext by remember(s.id) { mutableStateOf(false) }
+    // 2.2.5：点链接打开别的页面再返回时，帖子页按被盖住时记下的样子原样放回，不重新加载
+    val navDepth = LocalNavDepth.current
+    val keep = remember(s.id) { TopicKeep.store.take(navDepth, s, Session.user.value?.id, System.currentTimeMillis())?.takeIf { it.topicId == s.id } }
+    var first by remember(s.id) { mutableStateOf<TopicPage?>(keep?.first) }
+    val posts = remember(s.id) { mutableStateListOf<Post>().apply { keep?.let { addAll(it.posts) } } }
+    var page by remember(s.id) { mutableIntStateOf(keep?.page ?: 0) }
+    var hasNext by remember(s.id) { mutableStateOf(keep?.hasNext ?: false) }
     var loading by remember(s.id) { mutableStateOf(false) }
     var error by remember(s.id) { mutableStateOf<String?>(null) }
     // 2.2.3 回复工具栏：回复框用 TextFieldValue，工具栏按光标 / 选中的位置插入（输入法正在拼写的那段也保留）
-    var replyTfv by remember(s.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
-    var replyPreview by remember(s.id) { mutableStateOf(false) }
-    var replyFull by remember(s.id) { mutableStateOf(false) }
-    var replyTarget by remember(s.id) { mutableStateOf<ReplyTarget?>(null) }
+    var replyTfv by remember(s.id) { mutableStateOf(keep?.reply ?: androidx.compose.ui.text.input.TextFieldValue("")) }
+    var replyPreview by remember(s.id) { mutableStateOf(keep?.replyPreview ?: false) }
+    var replyFull by remember(s.id) { mutableStateOf(keep?.replyFull ?: false) }
+    var replyTarget by remember(s.id) { mutableStateOf<ReplyTarget?>(keep?.replyTarget) }
     val replyFocus = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
     val clip = LocalClipboardManager.current
@@ -109,10 +112,10 @@ fun TopicScreen(s: Screen.Topic) {
     }
     var sending by remember { mutableStateOf(false) }
     val likeBusy = remember { mutableStateMapOf<String, Boolean>() }
-    val likeOverride = remember(s.id) { mutableStateMapOf<String, Pair<Boolean, Int?>>() }
-    var unreadFrom by remember(s.id) { mutableStateOf<String?>(null) }
-    var unreadLabel by remember(s.id) { mutableStateOf<String?>(null) }
-    val listState = rememberLazyListState()
+    val likeOverride = remember(s.id) { mutableStateMapOf<String, Pair<Boolean, Int?>>().apply { keep?.let { putAll(it.likeOverride) } } }
+    var unreadFrom by remember(s.id) { mutableStateOf<String?>(keep?.unreadFrom) }
+    var unreadLabel by remember(s.id) { mutableStateOf<String?>(keep?.unreadLabel) }
+    val listState = rememberLazyListState(keep?.index ?: 0, keep?.offset ?: 0)
     val pull = rememberPullToRefreshState()
     // 2.1.19：支付积分查看隐藏内容。payAsk：等用户在确认框里点「支付」的那一块；paying：正在提交的那一块
     var payAsk by remember(s.id) { mutableStateOf<Pair<Post, Block.Hide>?>(null) }
@@ -125,13 +128,13 @@ fun TopicScreen(s: Screen.Topic) {
     var packetGot by remember(s.id) { mutableStateOf<Pair<Block.RedPacket, RedPacket.ClaimResult.Got>?>(null) }
     var packetErr by remember(s.id) { mutableStateOf<String?>(null) }
     var packetClaims by remember(s.id) { mutableStateOf<Pair<Block.RedPacket, RedPacket.Claims?>?>(null) }
-    val packetOverride = remember(s.id) { androidx.compose.runtime.mutableStateMapOf<String, Block.RedPacket>() }
+    val packetOverride = remember(s.id) { androidx.compose.runtime.mutableStateMapOf<String, Block.RedPacket>().apply { keep?.let { putAll(it.packetOverride) } } }
     var payError by remember(s.id) { mutableStateOf<String?>(null) }
     // 2.2.1：点赞打赏 / 点赞投币框（照网页 like-coin 弹框）；coinedNow：这次打赏 / 投币过的楼层，点赞不能再取消
     var likeDialog by remember(s.id) { mutableStateOf<Post?>(null) }
-    val coinedNow = remember(s.id) { mutableStateMapOf<String, Boolean>() }
+    val coinedNow = remember(s.id) { mutableStateMapOf<String, Boolean>().apply { keep?.let { putAll(it.coinedNow) } } }
     // 点赞积分（topic/2232）：本页已经打赏掉的积分（网页给的余额是打开页面时的），网站积分规则里被点赞加多少
-    var likeSpent by remember(s.id) { mutableStateOf(0) }
+    var likeSpent by remember(s.id) { mutableStateOf(keep?.likeSpent ?: 0) }
     var likeRules by remember { mutableStateOf(LikePoints.rules) }
     // 积分下载（topic/2232）：等用户确认的那一项、正在提交的那一项
     var dlAsk by remember(s.id) { mutableStateOf<PointsDownload.Unlock?>(null) }
@@ -208,7 +211,7 @@ fun TopicScreen(s: Screen.Topic) {
         return true
     }
     // 进帖子时跳到哪里：链接带了楼层就到那一楼（网页 ?floor= 的做法），否则到网站标出的「以下为新回复」
-    var jumped by remember(s.id) { mutableStateOf(false) }
+    var jumped by remember(s.id) { mutableStateOf(keep?.jumped ?: false) }
     // 离开帖子时记下读到哪一楼（网页 pagehide 时存 scroll_restore）
     DisposableEffect(s.id) {
         onDispose {
@@ -220,6 +223,16 @@ fun TopicScreen(s: Screen.Topic) {
             val sp = ctx.getSharedPreferences("read_pos", 0).edit()
             if (sv == null) sp.remove("t${s.id}") else sp.putString("t${s.id}", TopicJump.encode(sv))
             sp.apply()
+        }
+    }
+    // 2.2.5：被盖住（还在栈里原位，上面多了页面）时记下当前的样子；被返回掉就不记，并清掉旧的
+    DisposableEffect(s.id, navDepth) {
+        onDispose {
+            if (posts.isNotEmpty() && KeepStore.covered(Nav.stack, navDepth, s))
+                TopicKeep.store.put(navDepth, s, TopicSnap(s.id, first, posts.toList(), page, hasNext, unreadFrom, unreadLabel, jumped,
+                    listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, likeOverride.toMap(), packetOverride.toMap(),
+                    coinedNow.toMap(), likeSpent, replyTfv, replyTarget, replyPreview, replyFull), Session.user.value?.id, System.currentTimeMillis())
+            else TopicKeep.store.prune(Nav.stack)
         }
     }
     LaunchedEffect(s.id) {
