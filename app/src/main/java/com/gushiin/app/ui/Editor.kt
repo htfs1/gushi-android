@@ -119,15 +119,24 @@ fun rememberUploader(form: FormSpec?, onInsert: (String) -> Unit, onError: (Stri
 
 private fun TextFieldValue.apply(r: Markdown.Result) = TextFieldValue(r.text, TextRange(r.selStart, r.selEnd))
 fun TextFieldValue.insertMd(piece: String): TextFieldValue = apply(Markdown.Edit.insert(text, selection.min, selection.max, piece))
+/** 在光标处插入一段块级内容（上传返回的图片 / 附件 Markdown），前后自动补换行 */
+fun TextFieldValue.insertBlockMd(piece: String): TextFieldValue = apply(Markdown.Edit.insertBlock(text, selection.min, selection.max, piece))
 
 @Composable
-private fun ToolBtn(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp)) { Icon(icon, label, Modifier.size(20.dp)) }
+private fun ToolBtn(icon: ImageVector, label: String, enabled: Boolean = true, size: Int = 40, active: Boolean = false, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(size.dp)) {
+        Icon(icon, label, Modifier.size((size / 2).dp), tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+    }
 }
 
-/** 格式工具栏：和网站 topic_edit 的编辑器一致 */
+/**
+ * 格式工具栏：按钮和顺序照网站编辑器（EditorTools）。
+ * 回复框用 compact（36dp 的按钮），并传 onPreview / onFullscreen，多出「实时预览」「全屏」两个按钮，和网站回复框一样。
+ */
 @Composable
-fun MarkdownToolbar(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, up: Uploader?, full: Boolean = true, stocks: Boolean = false) {
+fun MarkdownToolbar(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, up: Uploader?, full: Boolean = true, stocks: Boolean = false,
+                    compact: Boolean = false, preview: Boolean = false, onPreview: (() -> Unit)? = null,
+                    fullscreen: Boolean = false, onFullscreen: (() -> Unit)? = null) {
     var stockDlg by remember { mutableStateOf(false) }
     var headMenu by remember { mutableStateOf(false) }
     var imgMenu by remember { mutableStateOf(false) }
@@ -135,39 +144,46 @@ fun MarkdownToolbar(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, u
     var linkDlg by remember { mutableStateOf<Boolean?>(null) } // true=图片地址 false=链接
     val t = value.text; val s = value.selection.min; val e = value.selection.max
     fun ap(r: Markdown.Result) = onChange(value.apply(r))
+    val sz = if (compact) 36 else 40
+    val idle = up?.busy?.value == null
+    val tools = EditorTools.tools(full = full, stocks = stocks, preview = onPreview != null, fullscreen = onFullscreen != null)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-        if (full) {
-            ToolBtn(Icons.Default.FormatBold, "粗体") { ap(Markdown.Edit.wrap(t, s, e, "**")) }
-            ToolBtn(Icons.Default.FormatItalic, "斜体") { ap(Markdown.Edit.wrap(t, s, e, "*")) }
-            ToolBtn(Icons.Default.FormatStrikethrough, "删除线") { ap(Markdown.Edit.wrap(t, s, e, "~~")) }
-            Box {
-                ToolBtn(Icons.Default.Title, "标题") { headMenu = true }
-                DropdownMenu(headMenu, { headMenu = false }) {
-                    (1..4).forEach { n -> DropdownMenuItem(text = { Text("标题 $n", fontSize = (20 - n * 2).sp) }, onClick = { headMenu = false; ap(Markdown.Edit.prefixLines(t, s, e, "#".repeat(n) + " ")) }) }
+        tools.forEach { tool ->
+            val L = tool.title
+            when (tool) {
+                EditorTools.Tool.BOLD -> ToolBtn(Icons.Default.FormatBold, L, size = sz, enabled = !preview) { ap(Markdown.Edit.wrap(t, s, e, "**")) }
+                EditorTools.Tool.ITALIC -> ToolBtn(Icons.Default.FormatItalic, L, size = sz, enabled = !preview) { ap(Markdown.Edit.wrap(t, s, e, "*")) }
+                EditorTools.Tool.STRIKE -> ToolBtn(Icons.Default.FormatStrikethrough, L, size = sz, enabled = !preview) { ap(Markdown.Edit.wrap(t, s, e, "~~")) }
+                EditorTools.Tool.HEADING -> Box {
+                    ToolBtn(Icons.Default.Title, L, size = sz, enabled = !preview) { headMenu = true }
+                    DropdownMenu(headMenu, { headMenu = false }) {
+                        (1..4).forEach { n -> DropdownMenuItem(text = { Text("标题 $n", fontSize = (20 - n * 2).sp) }, onClick = { headMenu = false; ap(Markdown.Edit.prefixLines(t, s, e, "#".repeat(n) + " ")) }) }
+                    }
                 }
+                EditorTools.Tool.QUOTE -> ToolBtn(Icons.Default.FormatQuote, L, size = sz, enabled = !preview) { ap(Markdown.Edit.prefixLines(t, s, e, "> ")) }
+                EditorTools.Tool.CODE -> ToolBtn(Icons.Default.Code, L, size = sz, enabled = !preview) { ap(Markdown.Edit.wrap(t, s, e, "`", placeholder = "code")) }
+                EditorTools.Tool.CODE_BLOCK -> ToolBtn(Icons.Default.DataObject, L, size = sz, enabled = !preview) { ap(Markdown.Edit.codeBlock(t, s, e)) }
+                EditorTools.Tool.UL -> ToolBtn(Icons.AutoMirrored.Filled.FormatListBulleted, L, size = sz, enabled = !preview) { ap(Markdown.Edit.prefixLines(t, s, e, "- ")) }
+                EditorTools.Tool.OL -> ToolBtn(Icons.Default.FormatListNumbered, L, size = sz, enabled = !preview) { ap(Markdown.Edit.prefixLines(t, s, e, "", numbered = true)) }
+                EditorTools.Tool.LINK -> ToolBtn(Icons.Default.Link, L, size = sz, enabled = !preview) { linkDlg = false }
+                EditorTools.Tool.IMAGE -> Box {
+                    ToolBtn(Icons.Default.Image, L, size = sz, enabled = !preview) { imgMenu = true }
+                    DropdownMenu(imgMenu, { imgMenu = false }) {
+                        DropdownMenuItem(text = { Text("从相册选图") }, leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) }, enabled = up?.canImage == true && idle, onClick = { imgMenu = false; up?.pickImage?.invoke() })
+                        DropdownMenuItem(text = { Text("拍照") }, leadingIcon = { Icon(Icons.Default.PhotoCamera, null) }, enabled = up?.canImage == true && idle, onClick = { imgMenu = false; up?.takePhoto?.invoke() })
+                        DropdownMenuItem(text = { Text("插入图片地址") }, leadingIcon = { Icon(Icons.Default.Link, null) }, onClick = { imgMenu = false; linkDlg = true })
+                    }
+                }
+                EditorTools.Tool.TABLE -> ToolBtn(Icons.Default.TableChart, L, size = sz, enabled = !preview) { ap(Markdown.Edit.insertBlock(t, s, e, "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |")) }
+                EditorTools.Tool.HR -> ToolBtn(Icons.Default.HorizontalRule, L, size = sz, enabled = !preview) { ap(Markdown.Edit.insertBlock(t, s, e, "---")) }
+                EditorTools.Tool.STOCK -> ToolBtn(Icons.Default.ShowChart, L, size = sz, enabled = !preview) { stockDlg = true }
+                EditorTools.Tool.EMOJI -> ToolBtn(Icons.Default.EmojiEmotions, L, size = sz, enabled = !preview) { emoji = true }
+                EditorTools.Tool.PREVIEW -> ToolBtn(if (preview) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (preview) "返回编辑" else L, size = sz, active = preview) { onPreview?.invoke() }
+                EditorTools.Tool.FULLSCREEN -> ToolBtn(if (fullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, if (fullscreen) "退出全屏" else L, size = sz, active = fullscreen) { onFullscreen?.invoke() }
+                EditorTools.Tool.ATTACH -> if (up?.busy?.value != null) Box(Modifier.size(sz.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size((sz / 2).dp), strokeWidth = 2.dp) }
+                    else ToolBtn(Icons.Default.UploadFile, if (up?.canFile == true) "$L（${up.maxMb}MB 内）" else L, size = sz, enabled = up?.canFile == true && !preview) { up?.pickFile?.invoke() }
             }
-            ToolBtn(Icons.Default.FormatQuote, "引用") { ap(Markdown.Edit.prefixLines(t, s, e, "> ")) }
-            ToolBtn(Icons.Default.Code, "行内代码") { ap(Markdown.Edit.wrap(t, s, e, "`", placeholder = "code")) }
-            ToolBtn(Icons.Default.DataObject, "代码块") { ap(Markdown.Edit.codeBlock(t, s, e)) }
-            ToolBtn(Icons.AutoMirrored.Filled.FormatListBulleted, "无序列表") { ap(Markdown.Edit.prefixLines(t, s, e, "- ")) }
-            ToolBtn(Icons.Default.FormatListNumbered, "有序列表") { ap(Markdown.Edit.prefixLines(t, s, e, "", numbered = true)) }
-            ToolBtn(Icons.Default.Link, "链接") { linkDlg = false }
         }
-        Box {
-            ToolBtn(Icons.Default.Image, "图片") { imgMenu = true }
-            DropdownMenu(imgMenu, { imgMenu = false }) {
-                DropdownMenuItem(text = { Text("从相册选图") }, leadingIcon = { Icon(Icons.Default.PhotoLibrary, null) }, enabled = up?.canImage == true && up.busy.value == null, onClick = { imgMenu = false; up?.pickImage?.invoke() })
-                DropdownMenuItem(text = { Text("拍照") }, leadingIcon = { Icon(Icons.Default.PhotoCamera, null) }, enabled = up?.canImage == true && up.busy.value == null, onClick = { imgMenu = false; up?.takePhoto?.invoke() })
-                DropdownMenuItem(text = { Text("插入图片地址") }, leadingIcon = { Icon(Icons.Default.Link, null) }, onClick = { imgMenu = false; linkDlg = true })
-            }
-        }
-        if (full) {
-            ToolBtn(Icons.Default.TableChart, "表格") { ap(Markdown.Edit.insertBlock(t, s, e, "| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |")) }
-            ToolBtn(Icons.Default.HorizontalRule, "分割线") { ap(Markdown.Edit.insertBlock(t, s, e, "---")) }
-        }
-        ToolBtn(Icons.Default.EmojiEmotions, "表情") { emoji = true }
-        if (stocks) ToolBtn(Icons.Default.ShowChart, "插入股票行情") { stockDlg = true }
-        if (full) ToolBtn(Icons.Default.AttachFile, "附件", enabled = up?.canFile == true && up.busy.value == null) { up?.pickFile?.invoke() }
     }
     if (emoji) AlertDialog(onDismissRequest = { emoji = false }, confirmButton = { TextButton({ emoji = false }) { Text("关闭") } }, title = { Text("表情") }, text = {
         LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.heightIn(max = 320.dp)) {

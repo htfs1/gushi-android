@@ -21,7 +21,17 @@ data class TopicSummary(
     val timeAt: Long? = null,
     /** 2.2.2：这个时间是发帖时间（「新帖子」列表，排在作者后面）；false 是最后回复时间（排在最后回复人后面） */
     val timeIsPost: Boolean = false,
+    /** 2.2.3：标题后面网页标的标记（精华、热、需 TL1 查看、红包结束……），带种类好照网页配色 */
+    val marks: List<TopicMark> = emptyList(),
 )
+
+/**
+ * 2.2.3：帖子标题旁的标记。kind 照网页的 class：
+ * digest 精华（topic-management-badge-digest）/ hot 热 / manage 其他管理标记 / gate 查看等级（user_level-topic-gate-badge）/
+ * gift 红包进行中（point-gift-topic-badge）/ giftEnd 红包结束（point-gift-topic-badge-end）/ other
+ */
+/** 2.2.3：下载资源的「积分购买」/「口令解锁」表单（.download-unlock-form），提交照网页 fetch(POST, FormData) */
+data class TopicMark(val text: String, val kind: String, val title: String? = null)
 
 data class ListPage(
     val items: List<TopicSummary>,
@@ -61,6 +71,23 @@ sealed class Block {
      */
     /** 2.2：发帖插入的股票行情（span.qe-card），code 是网站写的代码，可能带 sh/sz 前缀；day=日线，否则分时 */
     data class StockEmbed(val code: String, val day: Boolean) : Block()
+
+    /**
+     * 2.2.3：附件 / 下载资源。两种来源：
+     * - 正文里的附件链接 <a href="/attachment?f=…&name=文件名">（plain = true，免费直接下）
+     * - 网站 download_assets 插件的 section.download-resource（主楼下面的「下载资源」框）：
+     *   locked = 有 download-resource-locked（没登录、要回帖、要积分、要口令）；解锁了会给「立即下载」链接。
+     * 网页上不显示文件大小和下载次数；大小是 App 点开前用 HEAD 问网站要的（Content-Length）。
+     */
+    data class Attachment(
+        val title: String,
+        val url: String?,           // 能直接下载的地址（/attachment?…）；还没解锁时为 null
+        val fileName: String?,      // 链接 name= 参数里的文件名
+        val plain: Boolean,
+        val locked: Boolean = false,
+        val count: String? = null,       // 页面上写了下载次数时才有
+        val size: String? = null,        // 页面上写了大小时才有
+    ) : Block()
     data class RedPacket(
         val id: String,
         val state: String,
@@ -114,6 +141,8 @@ data class LikeInfo(
     val myPoints: Int? = null,
     /** 已经投过币：点赞不能取消 */
     val coined: Boolean = false,
+    /** 点赞积分：页面上有「点赞后可见」提示（[data-like-coin-gate-notice]），给主楼点赞后要重新加载 */
+    val gate: Boolean = false,
 )
 
 data class Post(
@@ -141,6 +170,9 @@ data class Post(
     val editUrl: String? = null,
     /** 2.1.22：楼层头上的「领到 N 积分」（.point-gift-claim-mark） */
     val giftMark: String? = null,
+    /** 点赞积分：楼层头上的「+20」（reply_recommend 红包奖励）和它的提示原话 */
+    val reward: String? = null,
+    val rewardTip: String? = null,
 )
 
 data class FormSpec(
@@ -224,6 +256,12 @@ data class TopicPage(
     /** 2.1.20：页面底部红包弹层（#pg-overlay）上的 _csrf 和领取明细地址 */
     val packetCsrf: String? = null,
     val packetClaimsUrl: String? = null,
+    /** 2.2.3：标题旁的标记（精华、需 TL1 查看、红包……） */
+    val marks: List<TopicMark> = emptyList(),
+    /** 积分下载（topic/2232）：主楼下面的「下载资源」框 */
+    val downloads: List<PointsDownload.Box> = emptyList(),
+    /** 侧栏用户卡片上的「积分 N」（打开页面时的余额） */
+    val myPoints: Int? = null,
 )
 
 data class Forum(val id: Long, val name: String, val count: String?)

@@ -26,10 +26,13 @@ import com.gushiin.app.data.TopicMoveOption
 import com.gushiin.app.data.TopicMoveFilter
 import com.gushiin.app.data.ChatSend
 import com.gushiin.app.data.ReplySend
+import com.gushiin.app.data.EditorTools
 import com.gushiin.app.data.ReplyTarget
 import com.gushiin.app.data.Parser
 import com.gushiin.app.data.TopicMerge
 import com.gushiin.app.data.HidePay
+import com.gushiin.app.data.LikePoints
+import com.gushiin.app.data.PointsDownload
 import com.gushiin.app.data.LikeTip
 import com.gushiin.app.data.LikeInfo
 import androidx.compose.foundation.layout.FlowRow
@@ -46,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.*
@@ -81,7 +85,10 @@ fun TopicScreen(s: Screen.Topic) {
     var hasNext by remember(s.id) { mutableStateOf(false) }
     var loading by remember(s.id) { mutableStateOf(false) }
     var error by remember(s.id) { mutableStateOf<String?>(null) }
-    var replyText by remember(s.id) { mutableStateOf("") }
+    // 2.2.3 回复工具栏：回复框用 TextFieldValue，工具栏按光标 / 选中的位置插入（输入法正在拼写的那段也保留）
+    var replyTfv by remember(s.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue("")) }
+    var replyPreview by remember(s.id) { mutableStateOf(false) }
+    var replyFull by remember(s.id) { mutableStateOf(false) }
     var replyTarget by remember(s.id) { mutableStateOf<ReplyTarget?>(null) }
     val replyFocus = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
@@ -95,7 +102,9 @@ fun TopicScreen(s: Screen.Topic) {
     fun startReply(p: Post) { replyTarget = targetOf(p); focusTick++ }
     fun startQuote(p: Post) {
         val q = ReplySend.quoteBlock(Parser.plainText(p.blocks))
-        if (q.isNotEmpty() && !replyText.contains(q)) replyText = q + (if (replyText.isBlank()) "" else replyText.trimStart())
+        val cur = replyTfv.text
+        if (q.isNotEmpty() && !cur.contains(q)) { val nt = q + (if (cur.isBlank()) "" else cur.trimStart()); replyTfv = androidx.compose.ui.text.input.TextFieldValue(nt, androidx.compose.ui.text.TextRange(nt.length)) }
+        replyPreview = false
         replyTarget = targetOf(p); focusTick++
     }
     var sending by remember { mutableStateOf(false) }
@@ -121,6 +130,12 @@ fun TopicScreen(s: Screen.Topic) {
     // 2.2.1：点赞打赏 / 点赞投币框（照网页 like-coin 弹框）；coinedNow：这次打赏 / 投币过的楼层，点赞不能再取消
     var likeDialog by remember(s.id) { mutableStateOf<Post?>(null) }
     val coinedNow = remember(s.id) { mutableStateMapOf<String, Boolean>() }
+    // 点赞积分（topic/2232）：本页已经打赏掉的积分（网页给的余额是打开页面时的），网站积分规则里被点赞加多少
+    var likeSpent by remember(s.id) { mutableStateOf(0) }
+    var likeRules by remember { mutableStateOf(LikePoints.rules) }
+    // 积分下载（topic/2232）：等用户确认的那一项、正在提交的那一项
+    var dlAsk by remember(s.id) { mutableStateOf<PointsDownload.Unlock?>(null) }
+    var dlBusy by remember(s.id) { mutableStateOf<PointsDownload.Unlock?>(null) }
     val user = Session.user.value
 
     suspend fun load(p: Int) {
@@ -262,34 +277,39 @@ fun TopicScreen(s: Screen.Topic) {
                         IconButton(onClick = { replyTarget = null }, Modifier.size(36.dp)) { Icon(Icons.Default.Close, "取消回复这一楼", Modifier.size(18.dp)) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val canWrite = user != null && !(t != null && t.replyForm == null && page > 0)
+                val up = rememberUploader(t?.replyForm, onInsert = { md -> replyTfv = replyTfv.insertBlockMd(md) }, onError = { say(it) })
+                if (canWrite) {
+                    // 回复工具栏：按钮和顺序照网站回复框（EditorTools.REPLY），36dp 一排、可横向滑动，放在输入框上方，不占输入区
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        MarkdownToolbar(replyTfv, { replyTfv = it }, up, full = true, stocks = true, compact = true,
+                            preview = replyPreview, onPreview = { replyPreview = !replyPreview },
+                            fullscreen = replyFull, onFullscreen = { replyFull = !replyFull })
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = if (replyFull) Alignment.Bottom else Alignment.CenterVertically) {
                     if (user == null) {
                         TextButton(onClick = { Nav.push(Screen.Login) }, Modifier.fillMaxWidth()) { Text("登录后参与回复") }
                     } else if (t != null && t.replyForm == null && page > 0) {
                         Text("这个帖子现在不能回复", Modifier.fillMaxWidth().padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     } else {
-                        var attachMenu by remember { mutableStateOf(false) }
-                        val up = rememberUploader(t?.replyForm, onInsert = { md ->
-                            replyText = (if (replyText.isNotEmpty() && !replyText.endsWith("\n")) replyText + "\n" else replyText) + md + "\n"
-                        }, onError = { say(it) })
-                        Box {
-                            IconButton(onClick = { attachMenu = true }, enabled = up.busy.value == null) {
-                                if (up.busy.value != null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Default.AddCircleOutline, "插入图片或附件")
+                        val fullDp = EditorTools.fullscreenHeightDp(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp)
+                        val boxMod = Modifier.weight(1f).let { if (replyFull) it.height(fullDp.dp) else it.heightIn(max = 160.dp) }
+                        if (replyPreview) {
+                            Surface(boxMod.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                                Box(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    if (replyTfv.text.isBlank()) Text("还没有内容可以预览", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    else MarkdownPreview(replyTfv.text, t?.replyForm, Modifier.fillMaxWidth())
+                                }
                             }
-                            DropdownMenu(attachMenu, { attachMenu = false }) {
-                                DropdownMenuItem(text = { Text("从相册选图") }, onClick = { attachMenu = false; up.pickImage() })
-                                DropdownMenuItem(text = { Text("拍照") }, onClick = { attachMenu = false; up.takePhoto() })
-                                if (up.canFile) DropdownMenuItem(text = { Text("上传附件（${up.maxMb}MB 内）") }, onClick = { attachMenu = false; up.pickFile() })
-                            }
-                        }
-                        OutlinedTextField(replyText, { replyText = it }, Modifier.weight(1f).heightIn(max = 160.dp).focusRequester(replyFocus),
+                        } else OutlinedTextField(replyTfv, { replyTfv = it }, boxMod.focusRequester(replyFocus),
                             placeholder = { Text(up.busy.value ?: replyTarget?.let { "回复 ${it.username}…" } ?: "写下你的回复…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             shape = RoundedCornerShape(20.dp), textStyle = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.width(6.dp))
-                        FilledIconButton(enabled = replyText.isNotBlank() && !sending && t != null, onClick = {
+                        FilledIconButton(enabled = replyTfv.text.isNotBlank() && !sending && t != null, onClick = {
                             val tp = t ?: return@FilledIconButton
-                            val typed = replyText.trim(); val target = replyTarget
+                            val typed = replyTfv.text.trim(); val target = replyTarget
                             ReplySend.validate(ReplySend.body(typed, target), tp.replyForm)?.let { say(it); return@FilledIconButton }
                             sending = true
                             AppScope.scope.launch {
@@ -303,7 +323,7 @@ fun TopicScreen(s: Screen.Topic) {
                                 }
                                 try {
                                     // 只清掉发出去的这段
-                                    if (replyText.trim() == typed) replyText = ""
+                                    if (replyTfv.text.trim() == typed) { replyTfv = androidx.compose.ui.text.input.TextFieldValue(""); replyPreview = false; replyFull = false }
                                     if (replyTarget == target) replyTarget = null
                                     kb?.hide()
                                     say(r.tip ?: "回复成功")
@@ -340,13 +360,19 @@ fun TopicScreen(s: Screen.Topic) {
                     likeBusy[p.domId] = true
                     scope.launch {
                         try {
+                            val before = LikePoints.balance(li, likeSpent)
                             val r = Api.like(li, s.id, pts)
-                            if (r.ok) {
+                            val res = LikePoints.parse(r.json, r.ok)
+                            if (r.ok && res?.ok != false) {
                                 val c = ov?.second ?: li.count
-                                likeOverride[p.domId] = !wasLiked to c?.let { if (wasLiked) it - 1 else it + 1 }
-                                if (pts > 0) coinedNow[p.domId] = true
-                                say(r.message ?: if (wasLiked) "已取消点赞" else if (pts > 0) "已打赏 $pts 积分" else "已点赞")
-                            } else say(r.message ?: "操作失败")
+                                val nowLiked = res?.liked ?: !wasLiked
+                                likeOverride[p.domId] = nowLiked to (res?.count ?: c?.let { if (wasLiked) it - 1 else it + 1 })
+                                if (pts > 0 || res?.coined == true) coinedNow[p.domId] = true
+                                if (pts > 0 && !wasLiked) likeSpent += pts
+                                say(LikePoints.after(res, pts, wasLiked, before))
+                                // 网页：有「点赞后可见」内容时，给主楼点赞成功后重新加载
+                                if (li.isTopic && li.gate && nowLiked) load(1)
+                            } else say(res?.message ?: r.message ?: "操作失败")
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { say(e.message ?: "操作失败") } finally { likeBusy[p.domId] = false }
                     }
                 }
@@ -356,7 +382,26 @@ fun TopicScreen(s: Screen.Topic) {
                     text = { Text("确定取消对 ${p.author ?: "这一楼"} 的点赞吗？") },
                     confirmButton = { Button(onClick = { doLike(0) }) { Text("取消点赞") } },
                     dismissButton = { TextButton(onClick = { likeDialog = null }) { Text("保留") } },
-                ) else LikeTipDialog(li, p.author ?: "楼主", onDismiss = { likeDialog = null }, onConfirm = doLike)
+                ) else {
+                    LaunchedEffect(Unit) { if (likeRules == null) user?.let { likeRules = LikePoints.loadRules(it.id) } }
+                    val reward = likeRules?.let { LikePoints.likedReward(it, li.isTopic) }
+                    LikeTipDialog(li.copy(myPoints = LikePoints.balance(li, likeSpent)), p.author ?: "楼主", reward = reward,
+                        onDismiss = { likeDialog = null }, onConfirm = doLike)
+                }
+            }
+        }
+        dlAsk?.let { u ->
+            // 积分下载：先写明扣多少、你现在有多少；积分不够不能确认；确认后才提交
+            val have = t?.myPoints?.let { (it - likeSpent).coerceAtLeast(0) } ?: posts.firstOrNull { it.isMain }?.like?.let { LikePoints.balance(it, likeSpent) }
+            PointsDownloadDialog(u, have, onDismiss = { dlAsk = null }) { pwd ->
+                dlAsk = null; dlBusy = u
+                scope.launch {
+                    try {
+                        val r = PointsDownload.unlock(u, pwd, "${Parser.BASE}/topic/${s.id}")
+                        say(r.message)
+                        if (r.ok) load(1)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { say(e.message ?: "请求失败，请稍后重试") } finally { dlBusy = null }
+                }
             }
         }
         payAsk?.let { (owner, h) ->
@@ -479,6 +524,8 @@ fun TopicScreen(s: Screen.Topic) {
                 if (t != null) item {
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(16.dp, 14.dp, 16.dp, 4.dp)) {
                         Text(t.title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp), fontWeight = FontWeight.SemiBold)
+                        // 2.2.3：网页标题旁的标记（精华、需 TL1 查看、红包……）
+                        if (t.marks.isNotEmpty()) { Spacer(Modifier.height(6.dp)); TopicMarks(t.marks) }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             t.forum?.let { f -> Box(Modifier.clickable { t.forumId?.let { Nav.push(Screen.ForumTopics(it, f)) } }) { Chip(f) } }
@@ -506,6 +553,11 @@ fun TopicScreen(s: Screen.Topic) {
                         if (li.coined || coinedNow[p.domId] == true) { say("这条内容已经投币，点赞无法取消"); return@PostCard }
                         likeDialog = p
                     }
+                    }
+                    if (p.isMain) t?.downloads?.forEach { b ->
+                        DownloadBoxCard(b, busy = dlBusy != null && dlBusy == b.unlock,
+                            onUnlock = { u -> if (user == null) say("登录后才能购买下载") else dlAsk = u },
+                            onLink = { u -> if (u.contains("/login")) Nav.push(Screen.Login) else Nav.open(ctx, u) })
                     }
                     if (p.isMain) t?.move?.let { mv ->
                         TopicMoveRow(mv, t.forum) { opt: TopicMoveOption ->
@@ -558,7 +610,7 @@ fun HidePayDialog(c: HidePay.Confirm, onDismiss: () -> Unit, onPay: () -> Unit) 
 /** 2.2.1：照网页「点赞打赏」（主楼）/「点赞投币」（回帖）框：人次、点赞数、共多少积分、我的积分，快捷金额、自定义金额、确认按钮 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LikeTipDialog(li: LikeInfo, payee: String, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
+fun LikeTipDialog(li: LikeInfo, payee: String, reward: Int? = null, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val opts = LikeTip.options(li)
     var amount by remember { mutableStateOf(LikeTip.defaultAmount(li)) }
@@ -587,7 +639,10 @@ fun LikeTipDialog(li: LikeInfo, payee: String, onDismiss: () -> Unit, onConfirm:
                     label = { Text("自定义积分") }, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
                 err?.let { Text(it, fontSize = 13.sp, color = cs.error) }
-                if (pts > 0) Text("积分从你的账户扣除，打赏后点赞不能取消。", fontSize = 12.5.sp, color = cs.onSurfaceVariant)
+                // 点赞积分：点赞前写清楚积分怎么变
+                if (err == null) LikePoints.before(li, pts, payee, li.myPoints, reward).forEach {
+                    Text(it, fontSize = 12.5.sp, color = cs.onSurfaceVariant)
+                }
             }
         },
         confirmButton = { Button(onClick = { onConfirm(pts) }, enabled = err == null) { Text(if (pts > 0) "确认打赏 $pts 积分" else "点赞") } },
@@ -629,6 +684,7 @@ fun PostCard(p: Post, liked: Boolean, count: Int?, canLike: Boolean, busy: Boole
                 p.level?.let { Spacer(Modifier.width(5.dp)); MiniBadge(it, cs.secondary) }
                 // 2.1.22：照网页楼层头上的「领到 N 积分」（.point-gift-claim-mark）
                 p.giftMark?.let { Spacer(Modifier.width(5.dp)); MiniBadge(it, androidx.compose.ui.graphics.Color(0xFFD9363E)) }
+                p.reward?.let { Spacer(Modifier.width(5.dp)); MiniBadge(it, androidx.compose.ui.graphics.Color(0xFFE08A00)) }
                 p.time?.let {
                     Spacer(Modifier.width(8.dp))
                     Text(it, fontSize = 11.5.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -786,4 +842,67 @@ private fun RedPacketClaimList(head: String, items: List<RedPacket.Claimer>, peo
         }
         if (truncated || people > items.size) Text("共 $people 人领取，只显示前 ${items.size} 位", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+
+/** 积分下载：主楼下面的「下载资源」框（照网页 section.download-resource） */
+@Composable
+fun DownloadBoxCard(b: PointsDownload.Box, busy: Boolean, onUnlock: (PointsDownload.Unlock) -> Unit, onLink: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().background(cs.surface).padding(16.dp, 2.dp, 16.dp, 10.dp)) {
+        Column(Modifier.fillMaxWidth().border(1.dp, cs.outlineVariant, RoundedCornerShape(10.dp)).padding(12.dp, 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MiniBadge("下载资源", cs.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(b.title ?: "附件", fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+            }
+            b.notes.forEach { Text(it, fontSize = 12.5.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+            val u = b.unlock
+            if (u != null) {
+                if (u.price != null) Text("需 ${u.price} 积分" + (u.income?.let { "，作者预计到账 $it 积分" } ?: "") + (u.fee?.let { "，手续费 $it 积分" } ?: ""),
+                    fontSize = 12.5.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                Button(onClick = { onUnlock(u) }, enabled = !busy, modifier = Modifier.padding(top = 6.dp)) { Text(if (busy) "处理中…" else u.button) }
+            }
+            // 2.2.3：已经解锁 / 免费的「立即下载」指向 /attachment?…：写出文件大小，在 App 里下载到「下载/牛来股市」
+            val files = b.links.filter { Parser.isAttachmentHref(it.second) }
+            files.forEach { (label, url) ->
+                var size by remember(url) { mutableStateOf<String?>(null) }
+                LaunchedEffect(url) { com.gushiin.app.data.Download.headSize(url)?.let { size = com.gushiin.app.data.Download.sizeText(it) } }
+                val name = Parser.attachmentName(url)
+                val meta = listOfNotNull(name?.takeIf { it != b.title }, size).joinToString(" · ")
+                if (meta.isNotEmpty()) Text(meta, fontSize = 12.5.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                Box(Modifier.padding(top = 6.dp)) { AttachmentSaveButton(url, name ?: b.title, label) }
+            }
+            val others = b.links - files.toSet()
+            if (others.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                others.forEach { (label, url) -> OutlinedButton(onClick = { onLink(url) }) { Text(label) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun PointsDownloadDialog(u: PointsDownload.Unlock, have: Int?, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var pwd by remember { mutableStateOf("") }
+    val short = PointsDownload.short(u, have)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (u.price != null) "积分购买下载" else "解锁下载") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PointsDownload.confirmText(u)?.let { Text(it, fontSize = 14.sp) }
+                if (u.price != null) {
+                    Text("要扣你 ${u.price} 积分", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(if (have != null) "你现在有 $have 积分" + (if (!short) "，购买后剩 ${have - u.price} 积分" else "") else "没读到你现在的积分",
+                        fontSize = 13.sp, color = cs.onSurfaceVariant)
+                }
+                if (short) Text("积分不够，不能购买", fontSize = 13.sp, color = cs.error)
+                if (u.passwordField != null) OutlinedTextField(pwd, { pwd = it }, singleLine = true, label = { Text("下载密码") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { Button(onClick = { onConfirm(if (u.passwordField != null) pwd else null) }, enabled = !short) {
+            Text(if (u.price != null) "确认支付 ${u.price} 积分" else "确认") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }

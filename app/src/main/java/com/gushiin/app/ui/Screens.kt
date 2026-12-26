@@ -3,6 +3,9 @@ package com.gushiin.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -143,17 +146,47 @@ fun UserListScreen(s: Screen.UserList) {
 
 @Composable
 fun ImageScreen(s: Screen.Image) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var off by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    // 2.2.3：双击放大/还原、双指缩放、放大后拖动，拖不出图片范围；单击关闭
+    var zs by remember(s.url) { mutableStateOf(ZoomMath.IDENTITY) }
+    var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var img by remember(s.url) { mutableStateOf(androidx.compose.ui.geometry.Size.Unspecified) }
+    val scope = rememberCoroutineScope()
+    var anim by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun fit(): Pair<Float, Float> {
+        val iw = if (img.isSpecified) img.width else 0f
+        val ih = if (img.isSpecified) img.height else 0f
+        return ZoomMath.fitSize(box.width.toFloat(), box.height.toFloat(), iw, ih)
+    }
     // 2.1.22：大图盖在帖子页上面，返回键先关大图
     androidx.activity.compose.BackHandler { Nav.pop() }
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
-        detectTransformGestures { _, pan, zoom, _ ->
-            scale = (scale * zoom).coerceIn(1f, 6f)
-            off = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else off + pan
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .onSizeChanged { box = it }
+        .pointerInput(s.url) {
+            detectTapGestures(
+                onTap = { Nav.pop() },
+                onDoubleTap = { p ->
+                    val (fw, fh) = fit()
+                    val from = zs
+                    val to = ZoomMath.doubleTap(from, p.x, p.y, box.width.toFloat(), box.height.toFloat(), fw, fh)
+                    anim?.cancel()
+                    anim = scope.launch {
+                        androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(220)) { t, _ ->
+                            zs = ZoomMath.lerp(from, to, t)
+                        }
+                    }
+                })
         }
-    }.clickable { if (scale == 1f) Nav.pop() else { scale = 1f; off = androidx.compose.ui.geometry.Offset.Zero } }) {
-        AsyncImage(s.url, null, Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y), contentScale = ContentScale.Fit)
+        .pointerInput(s.url) {
+            detectTransformGestures { centroid, pan, zoom, _ ->
+                anim?.cancel()
+                val (fw, fh) = fit()
+                zs = ZoomMath.transform(zs, zoom, pan.x, pan.y, centroid.x, centroid.y, box.width.toFloat(), box.height.toFloat(), fw, fh)
+            }
+        }) {
+        AsyncImage(s.url, null,
+            Modifier.fillMaxSize().testTag("image_viewer").graphicsLayer(scaleX = zs.scale, scaleY = zs.scale, translationX = zs.tx, translationY = zs.ty),
+            contentScale = ContentScale.Fit,
+            onSuccess = { st -> img = st.painter.intrinsicSize })
         IconButton(onClick = { Nav.pop() }, Modifier.statusBarsPadding().padding(8.dp)) { Icon(Icons.Default.Close, "关闭", tint = Color.White) }
     }
 }

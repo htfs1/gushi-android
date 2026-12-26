@@ -20,6 +20,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -237,10 +238,12 @@ fun TopicRow(t: TopicSummary) {
             Spacer(Modifier.height(9.dp))
             Text(t.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 23.sp), fontWeight = FontWeight.SemiBold,
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = cs.onSurface)
-            if (t.badges.isNotEmpty() || (t.replyCount ?: 0) > 0 || t.lastReplyUser != null) {
+            if (t.marks.isNotEmpty() || t.badges.isNotEmpty() || (t.replyCount ?: 0) > 0 || t.lastReplyUser != null) {
                 Spacer(Modifier.height(9.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    t.badges.take(2).forEach { Chip(it, cs.secondary); Spacer(Modifier.width(6.dp)) }
+                    // 2.2.3：照网页的标记（精华 / 需 TL1 查看 / 随机红包 / 红包结束），小号、不挤掉回复人和时间
+                    if (t.marks.isNotEmpty()) t.marks.take(3).forEach { MarkChip(it); Spacer(Modifier.width(5.dp)) }
+                    else t.badges.take(2).forEach { Chip(it, cs.secondary); Spacer(Modifier.width(6.dp)) }
                     t.lastReplyUser?.let {
                         Text("最后回复 $it", fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
@@ -253,6 +256,32 @@ fun TopicRow(t: TopicSummary) {
                 }
             }
         }
+    }
+}
+
+/** 2.2.3：标题标记的颜色照网页：精华 / 热用强调色，查看等级灰蓝，红包红色，红包结束灰色 */
+fun markColor(kind: String): Color = when (kind) {
+    "digest" -> Color(0xFFE08A00)
+    "hot" -> Color(0xFFE5483B)
+    "gate" -> Color(0xFF5B7FA6)
+    "gift" -> Color(0xFFE5483B)
+    "giftEnd" -> Color(0xFF9E9E9E)
+    else -> Color(0xFF7A869A)
+}
+
+@Composable
+fun MarkChip(m: com.gushiin.app.data.TopicMark) {
+    val c = markColor(m.kind)
+    Text(m.text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = c, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .12f)).padding(horizontal = 5.dp, vertical = 1.dp))
+}
+
+/** 帖子页标题下面的一排标记 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TopicMarks(marks: List<com.gushiin.app.data.TopicMark>) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        marks.forEach { MarkChip(it) }
     }
 }
 

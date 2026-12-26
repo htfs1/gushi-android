@@ -120,10 +120,59 @@ object Parser {
                 badges = badges,
                 timeAt = timeEl?.attr("data-performance-time")?.toLongOrNull(),
                 timeIsPost = timeIsPost,
+                marks = marks(li.selectFirst(".post-title-row")),
             )
         }.distinctBy { it.id }
         val (page, hasNext, last) = pagination(d)
         return ListPage(items, page, hasNext, last)
+    }
+
+    /**
+     * 2.2.3：标题旁的标记，照网页的 class 认：
+     * 精华 / 热 等 .topic-management-badge(-digest/-hot)、查看等级 .user_level-topic-gate-badge（「需 TL1 查看」）、
+     * 红包 .point-gift-topic-badge（结束了带 -end，写「红包结束」）。置顶、🔥、未读另有地方显示，这里不收。
+     */
+    fun marks(row: Element?): List<TopicMark> {
+        if (row == null) return emptyList()
+        return row.select(".topic-management-badge, .user_level-topic-gate-badge, .point-gift-topic-badge, .topic-badge:not(.pinned):not(.hot-topic-badge)")
+            .mapNotNull { e ->
+                val t = e.text().replace(Regex("\\s+"), " ").trim()
+                if (t.isEmpty() || t.replace("•", "").trim() == "未读") return@mapNotNull null
+                val kind = when {
+                    e.hasClass("point-gift-topic-badge") -> if (e.hasClass("point-gift-topic-badge-end")) "giftEnd" else "gift"
+                    e.hasClass("user_level-topic-gate-badge") -> "gate"
+                    e.hasClass("topic-management-badge-digest") -> "digest"
+                    e.hasClass("topic-management-badge-hot") -> "hot"
+                    e.hasClass("topic-management-badge") -> "manage"
+                    else -> "other"
+                }
+                TopicMark(t, kind, e.attr("title").ifBlank { null })
+            }.distinctBy { it.kind to it.text }
+    }
+
+    private val GATE_TEXT = Regex("需\\s*TL\\s*\\d+\\s*(?:及以上)?\\s*查看")
+
+    /**
+     * 2.2.3：帖子页的标记。标题旁（h1.post-content-title）照列表的认法；设了查看等级的帖子，网页把「需 TL1 查看」
+     * 写在主楼（li.post-entry，data-slot="topic.content_after"）里而不在标题旁，所以主楼里再找一遍：
+     * 先认和列表同一个 class（user_level-topic-gate-badge），认不出时再按「需 TLn 查看」这几个字认。只看标题和主楼，
+     * 不看侧栏和回帖，免得把别的帖子的标记算进来。
+     */
+    fun topicMarks(d: Document): List<TopicMark> {
+        val title = marks(d.selectFirst("h1.post-content-title"))
+        if (title.any { it.kind == "gate" }) return title
+        val op = d.selectFirst("li.post-entry") ?: d.selectFirst("ul.topic-post-list > li.post-item") ?: return title
+        val badge = op.selectFirst(".user_level-topic-gate-badge, [class*=topic-gate-badge]")
+        val gate = if (badge != null) {
+            val t = badge.text().replace(Regex("\\s+"), " ").trim()
+            if (t.isEmpty()) null else TopicMark(t, "gate", badge.attr("title").ifBlank { null })
+        } else {
+            op.select("span, div, p, em, strong, small, b, a").firstNotNullOfOrNull { e ->
+                val own = e.ownText().replace(Regex("\\s+"), " ").trim()
+                if (own.length <= 16 && GATE_TEXT.matches(own)) TopicMark(own, "gate", e.attr("title").ifBlank { null }) else null
+            }
+        }
+        return if (gate == null) title else title + gate
     }
 
     fun pagination(d: Document): Triple<Int, Boolean, Int?> {
@@ -158,6 +207,9 @@ object Parser {
         val titleA = d.selectFirst("h1.post-content-title > a") ?: d.selectFirst("h1.post-content-title")
         val crumbs = d.select(".breadcrumb a[href^=/forum/]")
         val stats = d.select(".post-content-stats span").map { it.text().trim() }
+        // 2.2.3：先认出标题和主楼里的「需 TL1 查看」，再把主楼里那块去掉，免得当成正文再显示一遍
+        val topicMarks = topicMarks(d)
+        d.select("li.post-entry .user_level-topic-gate-badge, li.post-entry [class*=topic-gate-badge]").remove()
         val rows = topicRows(d, id)
         val posts = rows.posts
         val (page, hasNext, last) = pagination(d)
@@ -184,6 +236,10 @@ object Parser {
             unreadLabel = rows.unreadLabel,
             skipped = rows.skipped,
             move = move,
+            marks = topicMarks,
+            downloads = PointsDownload.boxes(d),
+            myPoints = Personal.balance(d)?.first?.replace(",", "")?.toIntOrNull()
+                ?: d.select(".ucm-meta, .user-rank").firstNotNullOfOrNull { Regex("积分\\s*(\\d+)").find(it.text())?.groupValues?.get(1)?.toIntOrNull() },
         )
     }
 
@@ -300,6 +356,8 @@ object Parser {
             replyFloor = ownQuoteReply(li)?.attr("data-floor")?.trim()?.toIntOrNull()?.takeIf { it > 0 },
             editUrl = editLink(li),
             giftMark = li.select(".point-gift-claim-mark").firstOrNull { !inContent(it, li) }?.text()?.trim()?.ifEmpty { null },
+            reward = LikePoints.reward(li)?.first,
+            rewardTip = LikePoints.reward(li)?.second,
         )
     }
 
@@ -338,6 +396,7 @@ object Parser {
             is Block.RedPacket -> "[${b.title}]"
             is Block.StockEmbed -> "[行情 ${b.code} ${if (b.day) "日线" else "分时"}]"
             is Block.Hide -> if (b.unlocked && b.content.isNotEmpty()) plainText(b.content, withQuotes) else "[隐藏内容]"
+            is Block.Attachment -> if (b.plain) "[附件 ${b.fileName ?: b.title}]" else null
         }
     }.filter { it.isNotBlank() }.joinToString("\n")
 
@@ -365,6 +424,7 @@ object Parser {
             tipTotal = action.attr("data-like-coin-tip-total").toIntOrNull(),
             myPoints = action.attr("data-like-coin-my-points").toIntOrNull(),
             coined = action.attr("data-like-coin-coined") == "1",
+            gate = LikePoints.gate(li),
         )
     }
 
@@ -527,6 +587,33 @@ object Parser {
     }
 
     // ------------------------------------------------------------------ 正文
+    // ------------------------------------------------------------------ 2.2.3 附件 / 下载资源
+    private fun absUrl(u: String): String = if (u.startsWith("http")) u else BASE + (if (u.startsWith("/")) u else "/$u")
+
+    fun isAttachmentHref(href: String?): Boolean {
+        if (href.isNullOrBlank()) return false
+        val path = href.substringBefore('#').removePrefix(BASE).removePrefix("https://gushi.in")
+        return path.startsWith("/attachment?") || path.startsWith("/attachment/")
+    }
+
+    /** 链接 name= 参数里的文件名（网站给的是 URL 编码过的） */
+    fun attachmentName(href: String?): String? {
+        val q = href?.substringAfter('?', "") ?: return null
+        val raw = q.split('&').firstOrNull { it.startsWith("name=") }?.substringAfter("name=") ?: return null
+        return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw).trim().ifBlank { null }
+    }
+
+    fun inlineAttachment(a: Element): Block.Attachment {
+        val size = a.selectFirst(".attachment-size")?.text()?.trim()?.ifBlank { null }
+        val name = a.clone().also { it.select(".attachment-size").remove() }.text().trim().ifBlank { null }
+        val href = absUrl(a.attr("href"))
+        return Block.Attachment(
+            title = name ?: attachmentName(href) ?: "附件",
+            url = href, fileName = attachmentName(href) ?: name, plain = true, size = size,
+            count = a.selectFirst(".attachment-count, [data-attachment-count]")?.let { it.attr("data-attachment-count").ifBlank { it.text() } }?.trim()?.ifBlank { null },
+        )
+    }
+
     fun content(root: Element): List<Block> {
         val out = ArrayList<Block>()
         blocks(root, out, 0)
@@ -563,6 +650,19 @@ object Parser {
                 if (n.hasClass("qe-card") && n.hasAttr("data-code")) {
                     flush()
                     stockEmbed(n)?.let { out += it }
+                    continue
+                }
+                // 2.2.3：正文里的附件链接 <a href="/attachment?…" data-attachment-size>文件名<span class="attachment-size">1.9 MB</span></a>
+                if (tag == "a" && isAttachmentHref(n.attr("href"))) {
+                    flush()
+                    out += inlineAttachment(n)
+                    continue
+                }
+                // 「下载资源」框由 PointsDownload 单独画在主楼下面（topic/2232），正文里不再显示
+                if (tag == "section" && n.hasClass("download-resource")) continue
+                if (tag == "p" && n.select("a[href]").any { isAttachmentHref(it.attr("href")) }) {
+                    flush()
+                    blocks(n, out, depth)
                     continue
                 }
                 // 行情卡片包在段落里时，同样拆开

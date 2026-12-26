@@ -19,6 +19,7 @@ class ParserTest {
             is Block.Hide -> ind + "HIDE ${b.price} unlocked=${b.unlocked}"
             is Block.RedPacket -> ind + "PACKET #${b.id} ${b.state}"
             is Block.StockEmbed -> ind + "STOCK ${b.code} day=${b.day}"
+            is Block.Attachment -> ind + "ATTACH ${b.title} ${b.url} locked=${b.locked}"
         }
     }
 

@@ -504,7 +504,7 @@ object Api {
             if (t.startsWith("{")) {
                 val j = JSONObject(t)
                 val ok = truthy(j.opt("ok")) || (j.has("success") && truthy(j.opt("success")))
-                return@use SubmitResult(ok && r.isSuccessful, j.optString("message").ifBlank { j.optString("msg") }.ifBlank { j.optString("error") }.ifBlank { null }, j.optString("redirect").ifBlank { null })
+                return@use SubmitResult(ok && r.isSuccessful, j.optString("message").ifBlank { j.optString("msg") }.ifBlank { j.optString("error") }.ifBlank { null }, j.optString("redirect").ifBlank { null }, json = t)
             }
             if (!r.isSuccessful) return@use SubmitResult(false, "服务器返回 ${r.code}" + (if (title.isNotEmpty()) "（页面标题「$title」）" else "") +
                 (r.header("cf-mitigated")?.let { "，被 CDN 防护拦下（$it）" } ?: ""), null)

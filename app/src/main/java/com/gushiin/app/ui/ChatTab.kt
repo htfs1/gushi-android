@@ -71,6 +71,25 @@ object ChatState {
     val unreadFrom = mutableStateOf<String?>(null)
     /** 每次打开聊天室加载完设一次，列表据此滚到第一条未读或最新一条 */
     val pendingOpen = mutableStateOf<ChatOpen?>(null)
+    /**
+     * 2.2.3：在聊天室点链接（帖子、股票、网页）会盖一个新页面上来，聊天室这一页被拿掉。
+     * 以前拿掉时就断开、回来重新按未读定位加载，于是跳回最开始的位置。现在拿掉时如果是被盖住（Nav.stack 不空），
+     * 连接不断、已加载的消息不动，只记下当时看的那条和偏移；回来时停在原位，不重新加载。超过 PARK_MAX_MS 才按原来的方式重开。
+     */
+    data class Park(val anchorId: String?, val offset: Int, val follow: Boolean, val unseen: Int, val at: Long)
+    @Volatile var park: Park? = null
+    const val PARK_MAX_MS = 30 * 60 * 1000L
+
+    /** 回来时能不能直接接着看：停的时间不长，消息还在 */
+    fun resumable(p: Park?, now: Long, hasMessages: Boolean): Boolean = p != null && now - p.at in 0..PARK_MAX_MS && hasMessages
+
+    /** 倒序列表里记下的那条现在在第几项；跟随最新或找不到时回到第 0 项（最新） */
+    fun parkIndex(p: Park, ids: List<String>): Int {
+        if (p.follow || p.anchorId == null) return 0
+        val i = ids.indexOf(p.anchorId)
+        return if (i < 0) 0 else ids.size - 1 - i
+    }
+
     /** 第一条未读不在已加载的页里时，最多往前多加载几页 */
     const val MAX_BACK_PAGES = 10
     private var lastSeen: String? = null
@@ -291,24 +310,43 @@ fun ChatTab() {
         EmptyState("聊天室要登录后才能看", Icons.Outlined.Forum, "去登录") { Nav.push(Screen.Login) }
         return
     }
+    val list = ChatState.messages
+    // 2.2.3：从链接打开的页面返回时，接着看原来的位置
+    val resume = remember {
+        ChatState.park?.takeIf { ChatState.resumable(it, System.currentTimeMillis(), list.isNotEmpty()) && ChatState.ep.value?.uid.let { u -> u == null || u == user.id } }
+    }
+    val initIdx = remember { resume?.let { ChatState.parkIndex(it, list.map { m -> m.id }) } ?: 0 }
+    // 倒序布局：第 0 项是最新一条，贴在底部。图片撑高、键盘弹出都以底部为锚
+    val state = rememberLazyListState(initIdx, if (resume != null && !resume.follow && initIdx > 0) resume.offset else 0)
+    // follow：用户是否“停在底部看最新”。人在底部为真，往上翻为假
+    var follow by remember { mutableStateOf(resume?.follow ?: true) }
     DisposableEffect(user.id) {
         if (ChatState.ep.value?.uid != null && ChatState.ep.value?.uid != user.id) ChatState.reset()
-        ChatState.start()
-        onDispose { ChatState.stop() }
+        val parked = ChatState.park
+        ChatState.park = null
+        if (resume != null) {
+            // 连接还在就什么都不做；断了只补拉新消息，不动位置
+            if (!ChatState.live.value && !ChatState.loading.value) ChatState.start(open = false)
+        } else {
+            if (parked != null) ChatState.stop()
+            ChatState.start()
+        }
+        onDispose {
+            if (Nav.stack.isNotEmpty() && list.isNotEmpty()) {
+                val rev = list.asReversed()
+                ChatState.park = ChatState.Park(rev.getOrNull(state.firstVisibleItemIndex)?.id, state.firstVisibleItemScrollOffset,
+                    follow, 0, System.currentTimeMillis())
+            } else ChatState.stop()
+        }
     }
-    val list = ChatState.messages
-    // 倒序布局：第 0 项是最新一条，贴在底部。图片撑高、键盘弹出都以底部为锚
-    val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val atBottom by remember { derivedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 48 } }
-    // follow：用户是否“停在底部看最新”。人在底部为真，往上翻为假
-    var follow by remember { mutableStateOf(true) }
     var unseen by remember { mutableIntStateOf(0) }
     // pin：打开时定位到的第一条未读，把它钉在列表顶上，直到用户自己拖动。
     // 倒序列表以最底下那条为锚，下面的图片加载出来会把它往上顶，所以布局一变就重新对齐，不会跳走
     var pin by remember { mutableStateOf<String?>(null) }
     // 打开时的定位做完之前，不标已读（列表刚建好时默认停在底部，不能算"看过了"）
-    var settled by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(resume != null) }
     LaunchedEffect(state) {
         snapshotFlow { state.isScrollInProgress to atBottom }.collect { (moving, bottom) ->
             if (moving || bottom) follow = bottom
