@@ -233,17 +233,18 @@ fun TopicRow(t: TopicSummary) {
                 }
                 if (t.pinned) { Chip("置顶", Up); Spacer(Modifier.width(6.dp)) }
                 if (t.unread || ReadMarks.hasNew(ctxRow, t)) { Text("• 未读", color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.width(6.dp)) }
+                // 2.2.4：标记挪到版块旁边，实色底白字更醒目；放在头像这一行里，卡片不变高
+                if (t.marks.isNotEmpty()) t.marks.take(3).forEach { MarkChip(it, strong = true); Spacer(Modifier.width(4.dp)) }
                 t.forum?.let { Chip(it) }
             }
             Spacer(Modifier.height(9.dp))
             Text(t.title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 23.sp), fontWeight = FontWeight.SemiBold,
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = cs.onSurface)
-            if (t.marks.isNotEmpty() || t.badges.isNotEmpty() || (t.replyCount ?: 0) > 0 || t.lastReplyUser != null) {
+            if (t.badges.isNotEmpty() || (t.replyCount ?: 0) > 0 || t.lastReplyUser != null || timeWithReply) {
                 Spacer(Modifier.height(9.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 2.2.3：照网页的标记（精华 / 需 TL1 查看 / 随机红包 / 红包结束），小号、不挤掉回复人和时间
-                    if (t.marks.isNotEmpty()) t.marks.take(3).forEach { MarkChip(it); Spacer(Modifier.width(5.dp)) }
-                    else t.badges.take(2).forEach { Chip(it, cs.secondary); Spacer(Modifier.width(6.dp)) }
+                    if (t.marks.isEmpty()) t.badges.take(2).forEach { Chip(it, cs.secondary); Spacer(Modifier.width(6.dp)) }
                     t.lastReplyUser?.let {
                         Text("最后回复 $it", fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
@@ -270,9 +271,12 @@ fun markColor(kind: String): Color = when (kind) {
 }
 
 @Composable
-fun MarkChip(m: com.gushiin.app.data.TopicMark) {
+fun MarkChip(m: com.gushiin.app.data.TopicMark, strong: Boolean = false, big: Boolean = false) {
     val c = markColor(m.kind)
-    Text(m.text, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = c, maxLines = 1, softWrap = false,
+    val fs = if (big) 13.sp else if (strong) 11.5.sp else 11.sp
+    if (strong) Text(m.text, fontSize = fs, lineHeight = fs * 1.25f, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c).padding(horizontal = if (big) 7.dp else 5.dp, vertical = if (big) 2.dp else 1.dp))
+    else Text(m.text, fontSize = fs, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = c, maxLines = 1, softWrap = false,
         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .12f)).padding(horizontal = 5.dp, vertical = 1.dp))
 }
 
@@ -281,7 +285,7 @@ fun MarkChip(m: com.gushiin.app.data.TopicMark) {
 @Composable
 fun TopicMarks(marks: List<com.gushiin.app.data.TopicMark>) {
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        marks.forEach { MarkChip(it) }
+        marks.forEach { MarkChip(it, strong = true, big = true) }
     }
 }
 

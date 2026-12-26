@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -16,6 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -62,6 +66,8 @@ fun describe(ctx: android.content.Context, uri: Uri): PickedFile {
 class Uploader(
     val pickImage: () -> Unit, val takePhoto: () -> Unit, val pickFile: () -> Unit,
     val busy: State<String?>, val canImage: Boolean, val canFile: Boolean, val maxMb: Int,
+    /** 2.2.4：这次编辑里上传成功的图片和附件，每项旁边能「复制链接」 */
+    val done: androidx.compose.runtime.snapshots.SnapshotStateList<com.gushiin.app.data.UploadLinks.Item>,
 )
 
 @Composable
@@ -69,6 +75,7 @@ fun rememberUploader(form: FormSpec?, onInsert: (String) -> Unit, onError: (Stri
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val busy = remember { mutableStateOf<String?>(null) }
+    val done = remember { androidx.compose.runtime.mutableStateListOf<com.gushiin.app.data.UploadLinks.Item>() }
     var fallback by remember { mutableStateOf<FormSpec?>(null) }
     LaunchedEffect(form) {
         if (form != null && (form.upload?.imageUrl == null || form.upload.attachmentUrl == null))
@@ -93,6 +100,8 @@ fun rememberUploader(form: FormSpec?, onInsert: (String) -> Unit, onError: (Stri
                 } else Api.uploadAttachment(f, bytes, info.name, info.mime)
                 Diag.log("上传成功：${info.name}（${bytes.size} 字节）")
                 onInsert(md)
+                com.gushiin.app.data.UploadLinks.item(info.name, md, image)?.let { done.add(it) }
+                    ?: Diag.log("上传成功但没取到链接：${md.take(120)}")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { Diag.log("上传失败：${info.name} · ${e.userMessage()}"); onError(e.userMessage()) }
             finally { busy.value = null }
@@ -113,7 +122,7 @@ fun rememberUploader(form: FormSpec?, onInsert: (String) -> Unit, onError: (Stri
             }.onFailure { onError("打不开相机：${it.message}") }
         },
         pickFile = { files.launch(arrayOf("*/*")) },
-        busy = busy, canImage = spec(true) != null, canFile = spec(false) != null, maxMb = maxMb,
+        busy = busy, canImage = spec(true) != null, canFile = spec(false) != null, maxMb = maxMb, done = done,
     )
 }
 
@@ -286,6 +295,38 @@ fun MarkdownPreview(text: String, form: FormSpec?, modifier: Modifier = Modifier
         else {
             if (local) Text("本地预览，发出后以网站排版为准", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
             BlocksView(blocks!!)
+        }
+    }
+}
+
+
+/**
+ * 2.2.4：上传成功的图片 / 附件列表，每项旁边一个「复制链接」，点了或长按这一项都复制链接，提示「已复制」。
+ * 右边的 × 只是从列表里收起，不动正文。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun UploadedLinks(up: Uploader, modifier: Modifier = Modifier) {
+    if (up.done.isEmpty()) return
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        up.done.toList().forEach { it ->
+            Row(
+                Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { copyText(ctx, it.url) }).padding(vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (it.image) androidx.compose.material.icons.Icons.Outlined.Image else androidx.compose.material.icons.Icons.Outlined.AttachFile,
+                    null, Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(it.name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                TextButton(onClick = { copyText(ctx, it.url) }, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.height(30.dp)) {
+                    Text("复制链接", fontSize = 13.sp)
+                }
+                IconButton(onClick = { up.done.remove(it) }, modifier = Modifier.size(28.dp)) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.Close, "收起", Modifier.size(14.dp), tint = cs.outline)
+                }
+            }
         }
     }
 }

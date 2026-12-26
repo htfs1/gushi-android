@@ -286,6 +286,7 @@ fun TopicScreen(s: Screen.Topic) {
                             preview = replyPreview, onPreview = { replyPreview = !replyPreview },
                             fullscreen = replyFull, onFullscreen = { replyFull = !replyFull })
                     }
+                    UploadedLinks(up)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = if (replyFull) Alignment.Bottom else Alignment.CenterVertically) {

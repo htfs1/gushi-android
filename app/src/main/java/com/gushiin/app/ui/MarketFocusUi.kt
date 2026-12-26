@@ -67,12 +67,20 @@ fun MarketFocusCard(reload: Int) {
     var loading by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    var offline by remember { mutableStateOf(false) }
     LaunchedEffect(reload, tick, uid) {
         loading = true; err = null
         attempt { Api.marketFocus() }
+            .onSuccess { offline = false }
+            .onFailure { offline = it is com.gushiin.app.data.MarketFocusOffline }
             .onSuccess { card = it; if (tab == null || it.tabs.none { t -> t.key == tab }) tab = it.defaultTab.takeIf { k -> it.tabs.any { t -> t.key == k } } ?: it.tabs.firstOrNull()?.key }
             .onFailure { err = it.userMessage(); card = null }
         loading = false
+    }
+    // 网站下线了这个板块：只留一行小字，不占地方
+    if (offline && card == null) {
+        Text("炒作风向：网站已暂停这个板块", Modifier.padding(horizontal = 4.dp), fontSize = 12.sp, color = cs.outline)
+        return
     }
     Card(colors = CardDefaults.cardColors(containerColor = cs.surface)) {
         Column(Modifier.padding(14.dp)) {

@@ -109,6 +109,7 @@ fun NewTopicScreen(s: Screen.NewTopic) {
                         HorizontalDivider(color = cs.outlineVariant)
                         if (mode == 0) {
                             MarkdownToolbar(body, { body = it }, up, stocks = true)
+                            UploadedLinks(up)
                             HorizontalDivider(color = cs.outlineVariant)
                             TextField(body, { body = it }, Modifier.fillMaxWidth().heightIn(min = 260.dp),
                                 placeholder = { Text("正文支持 Markdown；图片和附件用上面的按钮插入") },

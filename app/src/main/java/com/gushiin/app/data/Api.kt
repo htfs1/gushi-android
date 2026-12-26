@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit
 
 open class ApiException(msg: String) : IOException(msg)
 
+/** 首页已经没有「炒作风向」板块（网站下线了） */
+class MarketFocusOffline : ApiException("网站已暂停炒作风向板块")
+
 /** Cookie 直接存在系统 WebView 的 CookieManager 里，这样网页登录（GitHub / LINUX DO）和原生请求共用一份登录态 */
 object WebViewCookieJar : CookieJar {
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -690,6 +693,24 @@ object Api {
         return withContext(Dispatchers.Default) { MarketSentiment.parse(h) } ?: throw IllegalStateException("页面里没有涨跌统计")
     }
 
+    /**
+     * 「仓位控制」：先取页面脚本轮询的 /pm_data（只认站内请求，带 Referer），拿不到再读首页侧栏卡片。
+     */
+    suspend fun positionMeter(): PositionMeter.Card {
+        val fromJson = runCatching { json("/pm_data", "/") }
+            .mapCatching { withContext(Dispatchers.Default) { PositionMeter.parseJson(it) } }
+            .onFailure { Diag.log("仓位控制：/pm_data 没取到（${it.message}），改读首页侧栏") }
+            .getOrNull()
+        if (fromJson != null) return fromJson
+        val (h, u) = html("/")
+        return withContext(Dispatchers.Default) {
+            PositionMeter.parse(h) ?: run {
+                Diag.log("仓位控制：首页没有 data-position-meter 卡片 · 地址 $u · ${h.length} 字节")
+                throw ApiException("网站上暂时没有仓位控制数据")
+            }
+        }
+    }
+
     suspend fun marketFocus(): MarketFocus.Card {
         val (h, u) = html("/")
         return withContext(Dispatchers.Default) {
@@ -699,7 +720,8 @@ object Api {
                 val guest = Parser.isGuest(d) || Parser.currentUser(d) == null
                 Diag.log("炒作风向：首页没有 data-mf-card 卡片（${if (guest) "访客状态" else "已登录"}）· 地址 $u · ${Diag.pageSummary(d)} · ${h.length} 字节")
                 if (guest) throw ApiException("炒作风向要先登录论坛才能看（网站只给登录用户显示）")
-                throw ApiException("首页上没找到炒作风向卡片，可能网站改版或暂时关掉了这个板块。详情见「我的 → 诊断日志」")
+                // 2026-12 起网站首页和脚本里都没有 market_focus 了：当成板块已下线，卡片只留一行
+                throw MarketFocusOffline()
             }
             Diag.log("炒作风向：${card.tabs.joinToString { "${it.label} ${it.items.size} 条" }}，${card.updated ?: "无更新时间"}，默认页签 ${card.defaultTab}")
             if (card.itemCount == 0 && card.tabs.all { it.empty == null } && card.closed == null)

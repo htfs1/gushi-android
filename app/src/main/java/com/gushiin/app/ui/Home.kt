@@ -213,6 +213,7 @@ fun MarketTab() {
                     }
                 }
             }
+            item(key = "position_meter") { PositionMeterCard(focusReload) }
             item(key = "market_focus") { MarketFocusCard(focusReload) }
             item(key = "market_sentiment") { MarketSentimentCard(focusReload) }
             item { Text("7×24 快讯", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }

@@ -220,7 +220,13 @@ fun AttachmentCard(b: Block.Attachment) {
             Spacer(Modifier.width(6.dp))
             Text("免费", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = cs.primary)
         }
-        if (b.url != null) AttachmentSaveButton(b.url, b.fileName ?: b.title, "下载")
+        if (b.url != null) Row(verticalAlignment = Alignment.Top) {
+            AttachmentSaveButton(b.url, b.fileName ?: b.title, "下载")
+            Spacer(Modifier.width(8.dp))
+            // 2.2.4：复制附件链接
+            val ctxCopy = LocalContext.current
+            androidx.compose.material3.OutlinedButton(onClick = { copyText(ctxCopy, com.gushiin.app.data.UploadLinks.abs(b.url)) }) { Text("复制链接") }
+        }
     }
 }
 
